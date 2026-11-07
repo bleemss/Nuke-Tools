@@ -291,3 +291,59 @@ and a relink followed by Undo. Confirm the current frame is restored. Scanning
 checks file existence, not decoding, movie frame counts, or media corruption;
 it does not audit DeepRead nodes. Relative paths use the host's working-directory
 resolution. Large network sequences may take time to inspect.
+
+## Green Despill and Edge Extend
+
+Add this to your Nuke `menu.py` after the repository plugin path setup:
+
+```python
+from nuke_tools.despill import install_menu as install_despill_menu
+install_despill_menu()
+```
+
+Select a keyed foreground and choose **Nuke Tools → Despill and Edge Extend**.
+The input must contain the final foreground alpha. This tool does not generate a
+key. It creates an editable native-node Group with two sequential stages.
+
+1. **Despill:** automatically removes green above a weighted red/blue reference.
+   Core despill and Edge despill set independent strengths. Edge thickness erodes
+   the alpha inward to define the core; increasing it puts more of the foreground
+   into the edge region. Soft alpha blends the corrections. Red / blue reference
+   selects the reference balance; Green tolerance preserves small excesses.
+   Green clothing and other intentional green also trigger this color heuristic;
+   reduce the relevant strength or mask those areas in your composite.
+2. **Edge Extend:** enable after tuning despill. This stage now uses Nuke's
+   native **EdgeExtend** node (the interface supplied from Nuke 17.0v4).
+   **Source erode (native)** and **Detail amount (native)** drive its Erode and
+   Detail Amount controls directly. **Replacement edge thickness** independently
+   defines the inward band that receives the extended RGB, protecting the eroded
+   core. RGB outside alpha also receives the native fill. **Extension amount**
+   blends the fill with the despilled image within that band.
+   **Edge opacity** independently multiplies alpha in this same band: `1`
+   preserves it; `0` removes edge opacity. It still applies when Extension amount
+   is zero, and is bypassed when Edge Extend is disabled.
+
+Input is assumed premultiplied by default; uncheck that option for straight RGB.
+The internal EdgeExtend uses **Matte Alpha**, straight source RGB, and no output
+premultiplication. Original alpha is restored afterward, then Edge opacity is
+applied. **Premult output** is on by default for compositing. Turn it off to
+expose the native extended RGB outside alpha. This switch does not change alpha.
+Use View to inspect the despill edge band or extension replacement mask; return
+to Result before rendering. Color extension does not expand matte coverage.
+
+The old blur-based Color reach and local-detail blend are removed. This tool
+requires a Nuke installation providing native EdgeExtend with the reported
+controls; it does not silently fall back to the old algorithm. Native extension
+quality still depends on the source matte and colors; it cannot recover hidden
+texture. No source files are modified. Adaptive blue/red and highlight/shadow
+despill controls have not yet been implemented.
+
+Host validation is pending: in Nuke 17.0v4, check node creation, both input
+premultiplication modes, neutral/green/HDR patches, separate core/edge strengths,
+animated widths, thin hair and holes, native source erode and detail, RGB outside alpha in
+straight output, alpha preservation at full opacity, edge-only opacity reduction,
+extension bypass, Premult output on/off, preservation of core RGB with extension,
+Undo, and save/reopen. Existing groups must be recreated to get the new controls.
+The cloud tests
+exercise despill arithmetic and check native-control wiring with a test double;
+they do not validate Nuke node APIs or rendering.
