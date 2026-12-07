@@ -14,9 +14,9 @@ def distance_mask(distance):
             "max(parent.falloff_distance,1),0,1)" % distance)
 
 
-def widening_mask(distance, stage):
+def widening_mask(distance, stage, falloff_distance="parent.falloff_distance"):
     """Blend consecutive expansion levels over four distance intervals."""
     if stage not in range(1, 5):
         raise ValueError("Expansion stage must be 1 through 4")
-    return ("clamp(4*clamp((%s)/max(parent.falloff_distance,1),0,1)-%d,0,1)"
-            % (distance, stage - 1))
+    return ("clamp(4*clamp((%s)/max(%s,1),0,1)-%d,0,1)"
+            % (distance, falloff_distance, stage - 1))

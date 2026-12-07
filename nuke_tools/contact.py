@@ -1,4 +1,4 @@
-"""Host-independent contact detection from bottom-up alpha row averages."""
+"""Contact matte expressions and bottom-up alpha row detection."""
 
 
 # Nuke Expression syntax; kept here so boundary behavior can be checked without
@@ -6,6 +6,22 @@
 CONTACT_MASK = (
     "clamp(a,0,1)*(y>=parent.contact_y)*"
     "(1-clamp((y-parent.contact_y)/max(parent.contact_band,1),0,1))"
+)
+SECONDARY_CONTACT_MASK = "clamp(a,0,1)*(y<=parent.contact_y)"
+# Keep the CornerPin invertible when the projection scale crosses zero.
+SECONDARY_SCALE = "max(abs(parent.contact_projection),0.0001)"
+SECONDARY_PROJECTION = SECONDARY_SCALE + "*(2*(parent.contact_projection>=0)-1)"
+SECONDARY_TRAVEL = (
+    "abs(y-parent.contact_y)*sqrt("
+    "pow(parent.contact_reach/max(height,1),2)+pow(%s,2))" % SECONDARY_SCALE
+)
+SECONDARY_FALLOFF = (
+    "(1-clamp(parent.contact_falloff,0,1)*clamp((%s)/"
+    "max(parent.contact_falloff_distance,1),0,1))" % SECONDARY_TRAVEL
+)
+SECONDARY_DISTANCE = (
+    "abs(y-parent.contact_y)*sqrt(1+pow(parent.contact_reach/"
+    "(max(height,1)*%s),2))" % SECONDARY_SCALE
 )
 CONTACT_ALPHA = "clamp(a*parent.contact_density*parent.contact_strength,0,1)"
 

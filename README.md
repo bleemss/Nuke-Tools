@@ -77,17 +77,37 @@ groups do not gain these controls automatically; create a new group after update
 
 ### Contact shadows
 
-#### Default straight ground line
+#### Secondary projection (default)
 
-New groups include a straight line without needing a Roto node. On **Contact
-Shadow**, leave Ground reference at **Built-in straight line**, enable **Preview
-ground guide**, and adjust **Ground contact Y** on the Shadow tab until the white
-line meets the planted soles. View the Group output or its composite while
-positioning the line. Turn preview off to restore shadows before rendering.
-The line uses the selected character format at group creation (or the root format
-if nothing was selected); recreate the group if that format changes. It follows
-Ground contact Y animation. Use Hold Ground for a fixed floor. This is a procedural
-line, not an editable Roto spline; use an external guide for slopes or curves.
+On **Contact Shadow**, set **Ground reference** to **Secondary projection**.
+The source is character alpha at and below **Ground contact Y**, in Nuke's
+bottom-left coordinates. Set the line so it includes the part of the silhouette
+you want to cast. **Preview ground guide** shows the line while you position it.
+Turn preview off to restore the shadow. If Follow Feet places the line at the
+bottom edge of the lowest occupied pixel, raise it into the matte to include
+pixel centers. Alpha wholly above the line contributes no secondary shadow.
+
+- **Horizontal reach** shifts the shadow left or right as source pixels get
+  farther below the line. **Ground projection** scales that depth, with positive
+  values casting down and negative values casting up. The line stays fixed.
+- **Secondary shadow color**, **Expand shadow**, and **Blur** set the tint,
+  alpha expansion, and edge softness separately from the broad shadow.
+- **Falloff** controls opacity over projected distance. At `1`, opacity drops
+  to zero at **Falloff distance**. At `0`, it stays uniform.
+- **Distance widening** adds horizontal dilation from zero at the ground line
+  to the chosen amount at **Falloff distance**.
+
+**Enable contact shadow**, **Density**, and animatable **Strength** apply to all
+contact modes. The selected contact layer composites over either broad shadow
+mode. Create a new group from the menu to get the new controls.
+
+#### Built-in straight guide
+
+Select **Built-in straight line** to create a patch where the character overlaps
+the procedural ground line. The line follows **Ground contact Y**, including
+animation, and uses the selected character format at group creation (or the root
+format with no selection). Recreate the group if that format changes. Use
+**Hold Ground at Current Value** to keep the line fixed on a level floor.
 
 #### Uneven ground: draw an open guide
 
@@ -121,53 +141,18 @@ shadow; the guide controls the **contact layer only**. This does not make the
 long cast shadow conform to a 3D surface. It cannot distinguish a hand or prop
 touching the line from a foot, or resolve multiple depth layers at one location.
 
-Built-in straight line is the default and requires no second input. Ground Y (legacy) retains the original contact-band behavior. Guide mode requires
-a connected, rendered alpha stroke; a missing input may produce a Nuke input
-error, and an empty guide gives no contact. Switch back to Ground Y to bypass it.
-Create a new group after updating; existing groups do not gain a second input.
+**Ground Y (legacy)** retains the fading band above the ground line and
+compresses it to **Patch depth**. Guide and legacy modes use the main **Shadow
+color** with their own **Width spread** and **Softness**. External guide mode
+requires a connected, rendered alpha stroke. An empty stroke gives no contact.
 
-Nuke checks pending: use a thin diagonal/open curved stroke and a moving two-foot
-matte. Confirm contact follows the slope, disappears for a raised foot, stays
-absent outside the stroke's covered area, and responds to tolerance. Also check
-Ground Y with the guide disconnected, empty guide, both broad modes, contact
-disable, and save/reopen. Roto stroke rendering and the Nuke graph need host testing.
-
-New groups have a **Contact Shadow** tab with a separate contact layer combined
-over the long cast shadow. It shares the main shadow color and Ground contact Y,
-including analyzed animation, but has independent density and softness.
-
-- **Enable contact shadow** bypasses this layer when unchecked.
-- **Contact tolerance** selects a narrow strip above the ground line (default
-  5 pixels). Alpha is strongest at the line and fades to zero at the top of the
-  tolerance. A foot fully above this strip contributes no contact patch.
-- **Patch depth** compresses that strip vertically (default 5 pixels).
-- **Width spread** adds horizontal blur without shifting the foot positions.
-- **Softness** blurs the patch in both directions. Blurring can reduce peak density.
-- **Density** sets opacity; **Strength** is a separate animatable multiplier.
-  Set strength to zero during a jump or reduce it when contact looks wrong.
-
-The patch follows horizontal motion in the incoming alpha and vertical motion
-through Ground contact Y. For a sideways walk on a level floor in a locked shot,
-set Ground contact Y at the planted sole and keep it fixed. If it already has
-Follow Feet keys, choose a frame with a planted foot and click **Hold Ground at
-Current Value**. It asks before removing animation and can be undone. It also
-changes the broad shadow's shared ground line. You can rerun analysis afterward.
-
-Do not follow a lifted foot with the ground line: that would keep it inside the
-contact tolerance and produce a floating patch. For movement into depth, animate
-the actual floor height as needed. The detector does not identify anatomical
-feet; any alpha inside the strip contributes. Soft blur may spread a valid patch
-below the ground line in the image; the restriction applies before blur. Contact
-strength still affects both feet together and can be corrected manually.
-
-Install the updated `nuke_tools` folder, restart Nuke and create a new group;
-existing groups are unchanged. In Nuke, check a two-foot matte moving horizontally
-and vertically: the patches should follow it. Check that alpha above the source
-band contributes nothing, a lifted foot loses its patch while a planted foot
-retains one, and holding ground clears only Ground contact Y animation with Undo.
-Disabling the layer or setting strength to zero should
-restore the cast-only result. Check colored shadows over a checkerboard, animation,
-Undo and save/reopen. Host rendering checks are pending.
+For a Nuke smoke test, use a matte with separate alpha shapes above, across,
+and below the ground line. Check that only alpha at and below the line enters
+the secondary projection. Vary reach and projection in both directions, then
+check tint, expansion, blur, falloff, and widening with the broad controls
+fixed. Switch between both broad modes and toggle contact off. Check the guide
+with a thin diagonal stroke and a moving two-foot matte, and save and reopen
+the script to verify the settings.
 
 ### Follow a moving character
 

@@ -2,15 +2,18 @@
 
 import nuke
 
-from .contact import CONTACT_ALPHA, CONTACT_MASK, find_contact
+from .contact import (
+    CONTACT_ALPHA, CONTACT_MASK, SECONDARY_CONTACT_MASK, SECONDARY_DISTANCE,
+    SECONDARY_FALLOFF, SECONDARY_PROJECTION, find_contact,
+)
 from .softness import CAST_DISTANCE, UNDER_DISTANCE, distance_mask, widening_mask
 
 
 GROUND_GUIDE_HELP = (
     "UNEVEN GROUND — OPEN LINE GUIDE\n\n"
-    "New groups start with a built-in straight line: enable Preview ground guide "
-    "and adjust Ground contact Y to the floor, then turn preview off. No Roto is "
-    "needed for flat ground. Choose External ground guide (input 2) for uneven ground.\n\n"
+    "For a flat floor, choose Built-in straight line and enable Preview ground guide. "
+    "Adjust Ground contact Y to the floor, then turn preview off. "
+    "Choose External ground guide (input 2) for uneven ground.\n\n"
     "1. Create a separate Roto on transparent black, in the same format and "
     "coordinates as the positioned character. Do not feed the background into it.\n"
     "2. Draw an open stroked spline along the ground across the full walking path. "
@@ -48,20 +51,22 @@ def hold_ground(group):
         knob.setValue(value)
 
 
-def _expand_shadow(node, name, distance):
+def _expand_shadow(node, name, distance, *,
+                   expansion="parent.shadow_expand", widening="parent.distance_widen",
+                   falloff_distance="parent.falloff_distance"):
     # Positive Dilate size expands alpha in the target Nuke host.
     expand = nuke.nodes.Dilate(name=name, inputs=[node], channels="alpha")
-    expand["size"].setExpression("max(parent.shadow_expand,0)")
+    expand["size"].setExpression("max(%s,0)" % expansion)
     previous = expand
     # Interpolate four progressively wider alpha dilations. Only X receives
     # distance widening, so the floor line and shadow length stay in place.
     for stage in range(1, 5):
         wide = nuke.nodes.Dilate(name=name + "Wide%d" % stage, inputs=[node], channels="alpha")
         wide["size"].setExpression(
-            "max(parent.shadow_expand,0)+max(parent.distance_widen,0)*%g" % (stage / 4.0), 0)
-        wide["size"].setExpression("max(parent.shadow_expand,0)", 1)
+            "max(%s,0)+max(%s,0)*%g" % (expansion, widening, stage / 4.0), 0)
+        wide["size"].setExpression("max(%s,0)" % expansion, 1)
         mask = nuke.nodes.Expression(name=name + "WidthMask%d" % stage, inputs=[wide])
-        mask["expr3"].setValue(widening_mask(distance, stage))
+        mask["expr3"].setValue(widening_mask(distance, stage, falloff_distance))
         blend = nuke.nodes.Keymix(name=name + "WidthBlend%d" % stage, channels="alpha")
         blend.setInput(0, previous)
         blend.setInput(1, wide)
@@ -70,8 +75,30 @@ def _expand_shadow(node, name, distance):
     bypass = nuke.nodes.Switch(name=name + "WideningEnabled")
     bypass.setInput(0, expand)
     bypass.setInput(1, previous)
-    bypass["which"].setExpression("parent.distance_widen>0")
+    bypass["which"].setExpression("%s>0" % widening)
     return bypass
+
+
+def _ground_projection(node, name, reach, length, source_direction):
+    projection = nuke.nodes.CornerPin2D(name=name, inputs=[node])
+    corners = (("0", "0"), ("width", "0"), ("width", "height"), ("0", "height"))
+    for index, (x, y) in enumerate(corners, 1):
+        dy = "((%s)-parent.contact_y)" % y if source_direction > 0 else "(parent.contact_y-(%s))" % y
+        projection["from%d" % index].setExpression(x, 0)
+        projection["from%d" % index].setExpression(y, 1)
+        projection["to%d" % index].setExpression(
+            "(%s)+(%s)*%s/max(height,1)" % (x, reach, dy), 0)
+        projection["to%d" % index].setExpression(
+            "parent.contact_y-(%s)*%s" % (length, dy), 1)
+    return projection
+
+
+def _contact_color(node, name, tint):
+    color = nuke.nodes.Expression(name=name, inputs=[node])
+    for knob, channel in (("expr0", "r"), ("expr1", "g"), ("expr2", "b")):
+        color[knob].setValue("parent.%s.%s*(%s)" % (tint, channel, CONTACT_ALPHA))
+    color["expr3"].setValue(CONTACT_ALPHA)
+    return color
 
 
 def _distance_softness(node, near_blur, name, distance, near_x, near_y):
@@ -240,24 +267,32 @@ def create_shadow():
         enabled.setValue(True)
         reference = nuke.Enumeration_Knob("ground_reference", "Ground reference",
                                           ["Ground Y (legacy)", "Built-in straight line",
-                                           "External ground guide (input 2)"])
+                                           "External ground guide (input 2)",
+                                           "Secondary projection"])
         group.addKnob(reference)
-        reference.setValue(1)
-        reference.setTooltip("Optional second input: a thin open stroke rendered into alpha. It controls contact only; broad shadows keep using Ground contact Y.")
+        reference.setValue(3)
+        reference.setTooltip("Secondary projection uses character alpha at and below Ground contact Y. External ground guide uses a thin stroke rendered into alpha on input 2.")
         preview = nuke.Boolean_Knob("preview_ground", "Preview ground guide")
         group.addKnob(preview)
         preview.setValue(False)
-        preview.setTooltip("Temporarily output the ground guide as a white line. Adjust Ground contact Y for the built-in line, then turn preview off before rendering. Legacy mode previews the straight line.")
+        preview.setTooltip("Temporarily output the ground guide as a white line. Adjust Ground contact Y for the built-in line, then turn preview off before rendering. Only External ground guide previews input 2.")
         guide_help = nuke.PyScript_Knob("ground_guide_help", "How to draw a ground guide…")
         guide_help.setCommand("from nuke_tools.shadow import GROUND_GUIDE_HELP\nnuke.message(GROUND_GUIDE_HELP)")
         group.addKnob(guide_help)
+        for name, label, default in (
+            ("contact_density", "Density", 0.65),
+            ("contact_strength", "Strength (animatable)", 1),
+        ):
+            knob = nuke.Double_Knob(name, label)
+            knob.setRange(0, 1)
+            group.addKnob(knob)
+            knob.setValue(default)
+        group.addKnob(nuke.Text_Knob("patch_label", "", "Guide and legacy patch controls"))
         for name, label, default, low, high in (
             ("contact_band", "Contact tolerance (pixels)", 5, 1, 100),
             ("contact_depth", "Patch depth (pixels)", 5, 1, 100),
             ("contact_width", "Width spread (pixels)", 10, 0, 100),
             ("contact_softness", "Softness (pixels)", 4, 0, 100),
-            ("contact_density", "Density", 0.65, 0, 1),
-            ("contact_strength", "Strength (animatable)", 1, 0, 1),
         ):
             knob = nuke.Double_Knob(name, label)
             knob.setRange(low, high)
@@ -267,6 +302,31 @@ def create_shadow():
         group["contact_depth"].setTooltip("Ground Y: flattened patch depth. Ground guide: additional vertical dilation around the contact overlap. It remains at the guide rather than moving to Ground Y.")
         group["contact_width"].setTooltip("Extra horizontal blur spreads each footprint without moving it sideways.")
         group["contact_strength"].setTooltip("Animate down for jumps or incorrect contact. This affects the whole contact layer, not individual feet.")
+        group.addKnob(nuke.Text_Knob("secondary_label", "", "Secondary projection controls"))
+        for name, label, default, low, high, tooltip in (
+            ("contact_reach", "Horizontal reach (pixels)", -250, -2000, 2000,
+             "Shift the projection left or right per image height of source depth below Ground contact Y."),
+            ("contact_projection", "Ground projection", 1, -2, 2,
+             "Scale depth from Ground contact Y. Positive casts down, negative casts up."),
+            ("contact_expand", "Expand shadow (pixels)", 0, 0, 100,
+             "Expand the projected alpha in both axes before blur."),
+            ("contact_falloff", "Falloff", 1, 0, 1,
+             "Fade opacity along the secondary projection. Zero keeps uniform density."),
+            ("contact_falloff_distance", "Falloff distance (pixels)", 50, 1, 4000,
+             "Projected distance at which the fade and widening reach their maximum."),
+            ("contact_blur", "Blur (pixels)", 4, 0, 200,
+             "Soften the secondary shadow after expansion and widening."),
+            ("contact_widen", "Distance widening (pixels)", 0, 0, 200,
+             "Extra horizontal dilation from zero at ground to this amount at Falloff distance."),
+        ):
+            knob = nuke.Double_Knob(name, label)
+            knob.setRange(low, high)
+            group.addKnob(knob)
+            knob.setValue(default)
+            knob.setTooltip(tooltip)
+        contact_tint = nuke.Color_Knob("contact_tint", "Secondary shadow color")
+        group.addKnob(contact_tint)
+        contact_tint.setValue([0, 0, 0])
         note = nuke.Text_Knob("help", "", "Place Ground contact at the feet. Reach moves the tip left/right.\n"
                               "Positive Ground projection casts downward; negative casts upward.\n"
                               "Merge this shadow OVER the scene, UNDER the character.")
@@ -296,17 +356,8 @@ def create_shadow():
                 "abs(y-parent.contact_y)*sqrt("
                 "pow(parent.reach/max(height,1),2)+pow(parent.length,2))"
                 "/max(parent.falloff_distance,1),0,1))")
-            projection = nuke.nodes.CornerPin2D(name="GroundProjection", inputs=[fade])
-            # Affine map: x'=x+reach*(y-contact.y)/height,
-            # y'=contact.y-length*(y-contact.y). The contact line stays fixed.
-            corners = (("0", "0"), ("width", "0"), ("width", "height"), ("0", "height"))
-            for index, (x, y) in enumerate(corners, 1):
-                projection["from%d" % index].setExpression(x, 0)
-                projection["from%d" % index].setExpression(y, 1)
-                projection["to%d" % index].setExpression(
-                    "(%s)+parent.reach*((%s)-parent.contact_y)/max(height,1)" % (x, y), 0)
-                projection["to%d" % index].setExpression(
-                    "parent.contact_y-parent.length*((%s)-parent.contact_y)" % y, 1)
+            projection = _ground_projection(fade, "GroundProjection", "parent.reach",
+                                            "parent.length", source_direction=1)
             expanded = _expand_shadow(projection, "ExpandCastShadow", CAST_DISTANCE)
             blur = nuke.nodes.Blur(name="ShadowSoftness", inputs=[expanded], channels="alpha")
             blur["size"].setExpression("parent.softness")
@@ -364,14 +415,29 @@ def create_shadow():
             contact_source = nuke.nodes.Switch(name="GroundContactReference")
             contact_source.setInput(0, flatten)
             contact_source.setInput(1, ground_patch)
-            contact_source["which"].setExpression("parent.ground_reference>0")
+            contact_source["which"].setExpression("parent.ground_reference==1||parent.ground_reference==2")
             contact_blur = nuke.nodes.Blur(name="ContactSoftness", inputs=[contact_source], channels="alpha")
             contact_blur["size"].setExpression("max(parent.contact_width,0)+max(parent.contact_softness,0)", 0)
             contact_blur["size"].setExpression("max(parent.contact_softness,0)", 1)
-            contact_color = nuke.nodes.Expression(name="ContactColorAndDensity", inputs=[contact_blur])
-            for knob, channel in (("expr0", "r"), ("expr1", "g"), ("expr2", "b")):
-                contact_color[knob].setValue("parent.tint.%s*(%s)" % (channel, CONTACT_ALPHA))
-            contact_color["expr3"].setValue(CONTACT_ALPHA)
+            patch_color = _contact_color(contact_blur, "ContactColorAndDensity", "tint")
+
+            secondary_matte = nuke.nodes.Expression(name="SecondaryContactMatte", inputs=[silhouette])
+            secondary_matte["expr3"].setValue(SECONDARY_CONTACT_MASK + "*" + SECONDARY_FALLOFF)
+            secondary_projection = _ground_projection(
+                secondary_matte, "SecondaryGroundProjection", "parent.contact_reach",
+                SECONDARY_PROJECTION, source_direction=-1)
+            secondary_expand = _expand_shadow(
+                secondary_projection, "ExpandSecondaryShadow", SECONDARY_DISTANCE,
+                expansion="parent.contact_expand", widening="parent.contact_widen",
+                falloff_distance="parent.contact_falloff_distance")
+            secondary_blur = nuke.nodes.Blur(name="SecondaryShadowBlur", inputs=[secondary_expand],
+                                             channels="alpha")
+            secondary_blur["size"].setExpression("max(parent.contact_blur,0)")
+            secondary_color = _contact_color(secondary_blur, "SecondaryShadowColor", "contact_tint")
+            contact_color = nuke.nodes.Switch(name="ContactShadowMode")
+            contact_color.setInput(0, patch_color)
+            contact_color.setInput(1, secondary_color)
+            contact_color["which"].setExpression("parent.ground_reference==3")
             combined = nuke.nodes.Merge2(name="ContactOverCast", operation="over")
             combined.setInput(0, base_shadow)  # B: selected broad shadow
             combined.setInput(1, contact_color)  # A: contact shadow
