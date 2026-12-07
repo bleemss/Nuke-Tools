@@ -2,6 +2,13 @@
 
 ## Character Shadow (2D alpha)
 
+The **Nuke Tools** menu offers two commands from the same installation:
+
+- **Character Shadow** creates the original group with the built-in straight guide as its default.
+- **Character Shadow v2** creates a group with independent secondary projection controls and defaults to Secondary projection.
+
+Both versions can be used in the same script. Existing groups retain their saved settings.
+
 ### Widen farther from the feet
 
 **Distance widening (pixels)** adds horizontal dilation gradually with distance
@@ -77,7 +84,7 @@ groups do not gain these controls automatically; create a new group after update
 
 ### Contact shadows
 
-#### Secondary projection (default)
+#### Secondary projection (v2 default)
 
 On **Contact Shadow**, set **Ground reference** to **Secondary projection**.
 The source is character alpha at and below **Ground contact Y**, in Nuke's
@@ -191,7 +198,7 @@ install_shadow_menu()
 ```
 
 1. Select one character Read or other node with a clean alpha.
-2. Choose **Nuke Tools → Character Shadow**.
+2. Choose **Nuke Tools → Character Shadow** or **Nuke Tools → Character Shadow v2**.
 3. Set **Ground contact Y** to the feet's vertical image coordinate (Nuke's
    origin is bottom-left). The contact line stays fixed during projection.
 4. Adjust **Horizontal reach** and **Ground projection** to match scene lighting.
