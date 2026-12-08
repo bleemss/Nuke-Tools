@@ -193,6 +193,30 @@ def track_contact(group):
                  "Review lifted feet, cropped mattes and noisy edges." % (len(values), len(empty)))
 
 
+def _guide_canvas_format(image_format):
+    """Resolve a named format for the Constant, including for unnamed Reads."""
+    def geometry(fmt):
+        return (fmt.width(), fmt.height(), fmt.x(), fmt.y(), fmt.r(), fmt.t(),
+                fmt.pixelAspect())
+
+    dimensions = geometry(image_format)
+    named = {fmt.name(): fmt for fmt in nuke.formats() if fmt.name()}
+    for name, fmt in named.items():
+        if geometry(fmt) == dimensions:
+            return name
+
+    width, height, x, y, r, t, aspect = dimensions
+    base_name = "NukeTools_Guide_%dx%d" % (width, height)
+    name = base_name
+    suffix = 1
+    while name in named:
+        suffix += 1
+        name = "%s_%d" % (base_name, suffix)
+    nuke.addFormat("%d %d %d %d %d %d %s %s" %
+                   (width, height, x, y, r, t, aspect, name))
+    return name
+
+
 def create_shadow():
     return _create_shadow(secondary=False)
 
@@ -344,7 +368,8 @@ def _create_shadow(*, secondary):
             input_node = nuke.nodes.Input(name="CharacterAlpha", number=0)
             ground_input = nuke.nodes.Input(name="GroundGuide", number=1)
             canvas = nuke.nodes.Constant(name="StraightGroundCanvas")
-            canvas["format"].setValue(source.format() if source is not None else nuke.root().format())
+            image_format = source.format() if source is not None else nuke.root().format()
+            canvas["format"].setValue(_guide_canvas_format(image_format))
             straight = nuke.nodes.Expression(name="BuiltInGroundLine", inputs=[canvas])
             straight["expr3"].setValue("abs(y-parent.contact_y)<=0.5")
             guide = nuke.nodes.Switch(name="GroundGuideSource")
